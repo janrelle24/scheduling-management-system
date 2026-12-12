@@ -155,6 +155,28 @@ suite('database schema (needs TEST_DATABASE_URL)', () => {
         })
     })
 
+    describe('sessions', () => {
+        const insertSession = (hash, { user = userId, expires = "now() + interval '1 hour'" } = {}) =>
+        pool.query(`INSERT INTO sessions (user_id, token_hash, expires_at) VALUES ($1, $2, ${expires})`, [user, hash.padEnd(64, '0')])
+    
+        it('stores a session and refuses a duplicate token hash', async () => {
+            await insertSession('aaa1')
+            await expectDbError(insertSession('aaa1'), UNIQUE_VIOLATION)
+        })
+    
+        it('refuses a session that expires before it was created', async () => {
+            await expectDbError(insertSession('aaa2', { expires: "now() - interval '1 hour'" }), CHECK_VIOLATION)
+        })
+    
+        it('are removed together with their user', async () => {
+            const { rows } = await pool.query(`INSERT INTO users (full_name, email, role) VALUES ('Temp', 'temp-session@example.com', 'staff') RETURNING id`)
+            await insertSession('aaa3', { user: rows[0].id })
+            await pool.query('DELETE FROM users WHERE id = $1', [rows[0].id])
+            const left = await pool.query('SELECT 1 FROM sessions WHERE token_hash = $1', ['aaa3'.padEnd(64, '0')])
+            expect(left.rowCount).toBe(0)
+        })
+    })
+
     describe('other constraints', () => {
         it('treats emails as case-insensitive unique', async () => {
         await pool.query(`INSERT INTO users (full_name, email, role) VALUES ('A', 'Case@Example.com', 'staff')`)
@@ -183,52 +205,52 @@ suite('database schema (needs TEST_DATABASE_URL)', () => {
         })
 
         it('in-person requests need an encoder; online requests must not have one', async () => {
-        await expectDbError(insertRequest({ source: 'in_person', encodedBy: null }), CHECK_VIOLATION)
-        await expectDbError(insertRequest({ source: 'online', encodedBy: userId }), CHECK_VIOLATION)
-        await expect(insertRequest({ source: 'in_person', encodedBy: userId })).resolves.toBeTruthy()
+            await expectDbError(insertRequest({ source: 'in_person', encodedBy: null }), CHECK_VIOLATION)
+            await expectDbError(insertRequest({ source: 'online', encodedBy: userId }), CHECK_VIOLATION)
+            await expect(insertRequest({ source: 'in_person', encodedBy: userId })).resolves.toBeTruthy()
         })
 
         it('rejects a duplicate reference number', async () => {
-        await insertRequest({ reference: 'DUP-1' })
-        await expectDbError(insertRequest({ reference: 'DUP-1' }), UNIQUE_VIOLATION)
+            await insertRequest({ reference: 'DUP-1' })
+            await expectDbError(insertRequest({ reference: 'DUP-1' }), UNIQUE_VIOLATION)
         })
 
         it('limits internal notes to 1,000 characters', async () => {
-        const requestId = await insertRequest()
-        await expectDbError(
-            pool.query('UPDATE appointment_requests SET internal_notes = $2 WHERE id = $1', [requestId, 'x'.repeat(1001)]),
-            CHECK_VIOLATION,
-        )
+            const requestId = await insertRequest()
+            await expectDbError(
+                pool.query('UPDATE appointment_requests SET internal_notes = $2 WHERE id = $1', [requestId, 'x'.repeat(1001)]),
+                CHECK_VIOLATION,
+            )
         })
 
         it('status history needs a request or an appointment, and allows a null old status', async () => {
-        await expectDbError(
-            pool.query(`INSERT INTO appointment_status_history (new_status) VALUES ('pending')`),
-            CHECK_VIOLATION,
-        )
-        const requestId = await insertRequest()
-        await expect(
-            pool.query(
-            `INSERT INTO appointment_status_history (request_id, old_status, new_status) VALUES ($1, NULL, 'pending')`,
-            [requestId],
-            ),
-        ).resolves.toBeTruthy()
+            await expectDbError(
+                pool.query(`INSERT INTO appointment_status_history (new_status) VALUES ('pending')`),
+                CHECK_VIOLATION,
+            )
+            const requestId = await insertRequest()
+            await expect(
+                pool.query(
+                `INSERT INTO appointment_status_history (request_id, old_status, new_status) VALUES ($1, NULL, 'pending')`,
+                [requestId],
+                ),
+            ).resolves.toBeTruthy()
         })
 
         it('rejects negative email attempt counts and unknown statuses', async () => {
-        const sql = `INSERT INTO email_notifications (recipient_email, template_key, status, attempt_count) VALUES ('a@b.co', 'approval', $1, $2)`
-        await expectDbError(pool.query(sql, ['queued', -1]), CHECK_VIOLATION)
-        await expectDbError(pool.query(sql, ['maybe', 0]), CHECK_VIOLATION)
-        await expect(pool.query(sql, ['queued', 0])).resolves.toBeTruthy()
+            const sql = `INSERT INTO email_notifications (recipient_email, template_key, status, attempt_count) VALUES ('a@b.co', 'approval', $1, $2)`
+            await expectDbError(pool.query(sql, ['queued', -1]), CHECK_VIOLATION)
+            await expectDbError(pool.query(sql, ['maybe', 0]), CHECK_VIOLATION)
+            await expect(pool.query(sql, ['queued', 0])).resolves.toBeTruthy()
         })
 
         it('updated_at moves forward automatically on update', async () => {
-        const requestId = await insertRequest()
-        const before = (await pool.query('SELECT updated_at FROM appointment_requests WHERE id = $1', [requestId])).rows[0]
-        await new Promise((resolve) => setTimeout(resolve, 20))
-        await pool.query(`UPDATE appointment_requests SET purpose = 'changed' WHERE id = $1`, [requestId])
-        const after = (await pool.query('SELECT updated_at FROM appointment_requests WHERE id = $1', [requestId])).rows[0]
-        expect(after.updated_at.getTime()).toBeGreaterThan(before.updated_at.getTime())
+            const requestId = await insertRequest()
+            const before = (await pool.query('SELECT updated_at FROM appointment_requests WHERE id = $1', [requestId])).rows[0]
+            await new Promise((resolve) => setTimeout(resolve, 20))
+            await pool.query(`UPDATE appointment_requests SET purpose = 'changed' WHERE id = $1`, [requestId])
+            const after = (await pool.query('SELECT updated_at FROM appointment_requests WHERE id = $1', [requestId])).rows[0]
+            expect(after.updated_at.getTime()).toBeGreaterThan(before.updated_at.getTime())
         })
     })
 })

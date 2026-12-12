@@ -8,6 +8,21 @@ describe('loadConfig', () => {
         expect(loadConfig(good)).toMatchObject({ port: 4000, nodeEnv: 'development', databaseSsl: false, logLevel: 'info' })
     })
 
+    it('reads session and proxy settings, with placeholder defaults', () => {
+        expect(loadConfig(good)).toMatchObject({ sessionIdleMinutes: 30, sessionMaxHours: 12, trustProxy: 0 })
+        expect(loadConfig({ ...good, SESSION_IDLE_MINUTES: '15', SESSION_MAX_HOURS: '8', TRUST_PROXY: '1' })).toMatchObject({
+            sessionIdleMinutes: 15,
+            sessionMaxHours: 8,
+            trustProxy: 1,
+        })
+    })
+    
+    it('rejects out-of-range session settings', () => {
+        expect(() => loadConfig({ ...good, SESSION_IDLE_MINUTES: '0' })).toThrow(/SESSION_IDLE_MINUTES/)
+        expect(() => loadConfig({ ...good, SESSION_MAX_HOURS: 'abc' })).toThrow(/SESSION_MAX_HOURS/)
+        expect(() => loadConfig({ ...good, TRUST_PROXY: '-1' })).toThrow(/TRUST_PROXY/)
+    })
+
     it('fails fast when DATABASE_URL is missing', () => {
         expect(() => loadConfig({})).toThrow(/DATABASE_URL is required/)
     })

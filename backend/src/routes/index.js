@@ -1,8 +1,12 @@
 import { Router } from 'express'
+import { createAuthRoutes } from './auth.routes.js'
 import healthRoutes from './health.routes.js'
 
 // Every feature adds its router here. Everything is mounted under /api/v1 in app.js.
-const router = Router()
-router.use('/health', healthRoutes)
+export function createRoutes(){
+    const router = Router()
+    router.use('/health', healthRoutes)
+    router.use('/auth', createAuthRoutes())
+    return router
+}
 
-export default router

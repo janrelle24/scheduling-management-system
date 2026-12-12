@@ -31,9 +31,34 @@ export function loadConfig(env = process.env) {
     const logLevel = env.LOG_LEVEL || (nodeEnv === 'test' ? 'silent' : 'info')
     if (!LOG_LEVELS.includes(logLevel)) problems.push(`LOG_LEVEL must be one of: ${LOG_LEVELS.join(', ')}`)
 
+    // Session lifetimes are PLACEHOLDERS until the office decides its security policy.
+    const sessionIdleMinutes = Number(env.SESSION_IDLE_MINUTES || 30)
+    if (!Number.isInteger(sessionIdleMinutes) || sessionIdleMinutes < 1 || sessionIdleMinutes > 1440) {
+        problems.push('SESSION_IDLE_MINUTES must be a whole number from 1 to 1440')
+    }
+    const sessionMaxHours = Number(env.SESSION_MAX_HOURS || 12)
+    if (!Number.isInteger(sessionMaxHours) || sessionMaxHours < 1 || sessionMaxHours > 168) {
+        problems.push('SESSION_MAX_HOURS must be a whole number from 1 to 168')
+    }
+
+    // How many reverse proxies sit in front of the API (0 = none). Needed so req.ip is the real client.
+    const trustProxy = Number(env.TRUST_PROXY || 0)
+    if (!Number.isInteger(trustProxy) || trustProxy < 0 || trustProxy > 10) {
+        problems.push('TRUST_PROXY must be a whole number from 0 to 10')
+    }
+
     if (problems.length > 0) {
         throw new Error(`Invalid configuration:\n - ${problems.join('\n - ')}`)
     }
 
-    return { nodeEnv, port, databaseUrl, databaseSsl: databaseSsl === 'true', logLevel }
+    return {
+        nodeEnv,
+        port,
+        databaseUrl,
+        databaseSsl: databaseSsl === 'true',
+        logLevel,
+        sessionIdleMinutes,
+        sessionMaxHours,
+        trustProxy,
+    } 
 }
