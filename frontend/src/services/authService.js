@@ -1,6 +1,6 @@
-// SIMULATED authentication (development only). The real backend verifies a password HASH, sets a
-// secure HttpOnly session cookie, rate-limits sign-in and recovery, and sends the reset email.
-// Nothing here is secure: it only lets every screen and error path be built and tested now.
+// Sign-in, sign-out and "who am I" are REAL (they call the backend: login, logout, me).
+// Password recovery and invitations below are still SIMULATED (development only) until the
+// backend builds them: nothing there is secure, it only lets every screen be built and tested.
 //
 // Mirrors: POST /auth/login, POST /auth/logout, POST /auth/forgot-password, GET and POST for
 // the reset link (check, then POST /auth/reset-password). All of these are PUBLIC endpoints.
@@ -10,6 +10,7 @@ import { plusMinutes, toManilaIso } from '../utils/datetime'
 import { validateForgotPassword, validateNewPassword, validateSignIn } from '../utils/validators'
 import { ApiError } from './ApiError'
 import { nowIso } from './decisions'
+import { apiRequest } from './apiClient'
 import { mockApi } from './mockApi'
 
 // DEV ONLY: the one fake password every mock account starts with. It is NOT a secret and
@@ -34,11 +35,39 @@ function validationError(fieldErrors) {
     return new ApiError(422, 'validation_failed', 'Please correct the highlighted fields.', { fieldErrors })
 }
 
-// POST /auth/login  { email, password } -> { user }   (like GET /auth/me)
-// An unknown email, a wrong password and a deactivated account (UC-07) all give the SAME answer,
-// so the screen cannot be used to find out which accounts exist. Failures are audited with the
-// email but NEVER the password.
-export function login({ email, password }) {
+// REAL. POST /auth/login  { email, password } -> { user }   (the same shape as GET /auth/me)
+// The server sets the session cookie. Errors: 401 invalid_credentials (the same for an unknown email,
+// a wrong password and a deactivated account), 422 validation_failed, 429 too_many_requests.
+export async function login({ email, password }) {
+    console.log('login() called', email)
+    try {
+        const result = await apiRequest('/auth/login', { method: 'POST', body: { email, password }, public: true })
+        console.log('login OK', result)
+        return result
+    } catch (error) {
+        console.log('login FAILED', error.status, error.code, error.message)
+        throw error
+    }
+    //return apiRequest('/auth/login', { method: 'POST', body: { email, password }, public: true })
+}
+
+// REAL. POST /auth/logout. Ends the session on the server and clears the cookie.
+export function logout() {
+    return apiRequest('/auth/logout', { method: 'POST', public: true })
+}
+
+// REAL. GET /auth/me -> { user } | 401. Restores the session after a page refresh.
+// It is "public" here: a 401 only means "not signed in", not "your session timed out".
+// Gives up after 8 seconds so a hung server can never leave the app on a loading screen.
+export function getCurrentUser() {
+    return apiRequest('/auth/me', { public: true, signal: AbortSignal.timeout(8000) })
+}
+
+// SIMULATED sign-in against the mock accounts. No screen uses it any more. It stays only because
+// the simulated invitation and reset tests use it to prove "an invited account cannot sign in until
+// the person chooses a password". Remove it when accounts move to the real API.
+// An unknown email, a wrong password and a deactivated account (UC-07) all give the SAME answer.
+export function mockLogin({ email, password }) {
     return mockApi(
         () => {
             const fieldErrors = validateSignIn({ email: email ?? '', password: password ?? '' })
@@ -46,7 +75,7 @@ export function login({ email, password }) {
     
             const user = findActiveUser(email)
             const expected = user ? (passwordsSetByReset.get(user.id) ?? DEMO_PASSWORD) : null
-            if (!user || password !== expected) {
+            if (!user || awaitingPassword.has(user.id) || password !== expected) {
             db.auditLogs.push({
                 id: `aud-new-${db.auditLogs.length + 1}`,
                 userId: null,
@@ -65,11 +94,6 @@ export function login({ email, password }) {
         },
         { public: true },
     )
-}
-
-// POST /auth/logout. The simulated session lives in the React state; nothing to end on the "server".
-export function logout() {
-    return mockApi(() => ({ ok: true }), { public: true })
 }
 
 // POST /auth/forgot-password  { email } -> { ok: true }

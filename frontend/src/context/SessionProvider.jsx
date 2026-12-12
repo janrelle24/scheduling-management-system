@@ -2,32 +2,64 @@ import { startTransition, useCallback, useEffect, useMemo, useRef, useState } fr
 import { useNavigate } from 'react-router-dom'
 import { SessionContext } from './sessionContext'
 import { db } from '../data/store'
-//import { mockUsers } from '../data/mockUsers'
-import { login, logout } from '../services/authService'
+import { getCurrentUser, login, logout } from '../services/authService'
 import { onUnauthorized, setMockActor } from '../services/mockSession'
 import { hasPermission } from '../utils/permissions'
 
-// SIMULATED session for development. It is NOT authentication and provides no
-// security. It lives in memory only, so a page refresh signs you out.
-// Later this is replaced by GET /api/v1/auth/me (the browser keeps the real session in a
-// secure cookie, so a refresh will NOT sign you out then).
+
+// The signed-in person comes from the BACKEND: POST /auth/login on sign-in and GET /auth/me when the
+// page loads. The browser keeps the session in an HttpOnly cookie, so a refresh does NOT sign you out.
+// This component only remembers who the server said is signed in. It decides nothing about security:
+// the backend checks the cookie and the permissions on every request.
+//
+// DEV ONLY: the panel at the bottom of the screen can still "jump" to a simulated account (signInAs).
+// That creates no server session, so it lasts only until the page is refreshed.
+const toSessionUser = ({ id, fullName, email, role, permissions }) => ({ id, fullName, email, role, permissions })
+
 function SessionProvider({ children }){
     const navigate = useNavigate()
-    const [userId, setUserId] = useState(null)
-    const [version, setVersion] = useState(0) // bumped to re-read the account after it was edited
+    const [user, setUser] = useState(null) // the app starts signed out until /auth/me answers
+    const [ready, setReady] = useState(false) // false while we ask the server who is signed in
+    const [fromServer, setFromServer] = useState(false) // false only for a DEV-panel simulated account
     // The same value as userId, readable at once. Lets a late 401 know the person already signed out.
     const userIdRef = useRef(null)
 
-    const setSession = useCallback((id) => {
-        userIdRef.current = id
-        setUserId(id)
+    const setSession = useCallback((nextUser, { server = true } = {}) => {
+        userIdRef.current = nextUser?.id ?? null
+        setUser(nextUser)
+        setFromServer(Boolean(nextUser) && server)
     }, [])
+
+    // On page load: ask the server whether the cookie is still a valid session.
+    // Whatever the answer (signed in, signed out, server unreachable) the app then renders.
+    useEffect(() => {
+        let cancelled = false
+        getCurrentUser()
+        .then(({ user: restored }) => {
+            if (!cancelled) setSession(restored)
+        })
+        .catch(() => {}) // not signed in (401) or server unreachable: stay signed out
+        .finally(() => {
+            if (!cancelled) setReady(true)
+        })
+        return () => {
+        cancelled = true
+        }
+    }, [setSession])
 
     // POST /auth/login. Throws the service's error (401 invalid_credentials, 422) for the screen to show.
     const signIn = useCallback(
         async (email, password) => {
             const { user } = await login({ email, password })
-            setSession(user.id)
+            setSession(user)
+        },
+        [setSession],
+    )
+    // DEV panel only: become a simulated account with no password and no server session.
+    const signInAs = useCallback(
+        (id) => {
+        const mock = db.users.find((candidate) => candidate.id === id && candidate.isActive)
+        setSession(mock ? toSessionUser(mock) : null, { server: false })
         },
         [setSession],
     )
@@ -36,9 +68,10 @@ function SessionProvider({ children }){
   // and "go to /signed-out" in one render, so the staff layout does not bounce you to /sign-in first.
     const signOut = useCallback(() => {
         userIdRef.current = null
-        logout().catch(() => {}) // the real API call; nothing to wait for
+        logout().catch(() => {}) // tell the server to end the session; nothing to wait for
         startTransition(() => {
-        setUserId(null)
+        setUser(null)
+        setFromServer(false)
         navigate('/signed-out')
         })
     }, [navigate])
@@ -50,32 +83,55 @@ function SessionProvider({ children }){
             if (!userIdRef.current) return // the person already signed out on purpose
             userIdRef.current = null
             startTransition(() => {
-            setUserId(null)
-            navigate('/signed-out?reason=timeout')
+                setUser(null)
+                setFromServer(false)
+                navigate('/signed-out?reason=timeout')
             })
         }),
         [navigate],
     )
 
-    const refreshSession = useCallback(() => setVersion((count) => count + 1), [])
+    // After an administrator edits their OWN account: re-read it (GET /auth/me; a simulated DEV account is
+    // re-read from the mock data).
+    const refreshSession = useCallback(async () => {
+        const simulated = db.users.find((candidate) => candidate.id === userIdRef.current)
+        if (simulated && !fromServer) {
+        setSession(toSessionUser(simulated), { server: false })
+        return
+        }
+        try {
+        const { user: fresh } = await getCurrentUser()
+        setSession(fresh)
+        } catch {
+        // A 401 here is handled elsewhere; a network error leaves the current account as it is.
+        }
+    }, [fromServer, setSession])
 
-    const value = useMemo(() => {
-        // `version` is read so this re-runs after an edit: the account lives in the (mock) stored accounts.
-        const user = version >= 0 ? (db.users.find((u) => u.id === userId && u.isActive) ?? null) : null
-        return {
+    const value = useMemo(
+        () => ({
             user,
             can: (permission) => hasPermission(user, permission),
             signIn,
-            signInAs: setSession, // DEV panel only: jump straight to a user, no password
+            signInAs,
             signOut,
-            refreshSession, // after an administrator edits their OWN account (the real app re-reads GET /auth/me)
-        }
-    }, [userId, version, signIn, signOut, setSession, refreshSession]) 
+            refreshSession,
+        }),
+        [user, signIn, signInAs, signOut, refreshSession],
+    )
 
     // Tells the mock services who is "signed in", like the sign-in token will for the real API.
     useEffect(() => {
-        setMockActor(value.user)
-    }, [value.user])
+        setMockActor(user, { fromServer})
+    }, [user, fromServer])
+
+    // Briefly, while we ask the server who is signed in, so a refresh on /requests/123 stays on that page.
+    if (!ready) {
+        return (
+        <div role="status" className="grid min-h-screen place-items-center bg-page text-ink">
+            Loading…
+        </div>
+        )
+    }
 
     return <SessionContext value={value}>{children}</SessionContext>
 }

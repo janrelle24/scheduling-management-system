@@ -25,8 +25,10 @@ function DevHint() {
         <div className="rounded-lg border border-pending-border bg-pending-bg p-4 text-sm text-pending-fg">
             <p className="font-semibold">DEV ONLY: simulated sign-in, not real authentication.</p>
             <p className="mt-1">
-            Every demo account uses the password <code className="font-mono">{DEMO_PASSWORD}</code> (until a reset
-            changes it).
+                Use an account created with <code className="font-mono">npm run create-admin</code> in the backend. The
+                simulated accounts below do not exist there: pick one in the DEV panel at the bottom of the screen
+                instead, or use the password <code className="font-mono">{DEMO_PASSWORD}</code> only in the simulated
+                reset and invitation screens.
             </p>
             <ul className="mt-1 list-disc pl-5">
             {db.users.map((user) => (
@@ -75,6 +77,8 @@ function SignInPage(){
         } catch (error) {
           setValues((current) => ({ ...current, password: '' })) // keep the email, clear the password
             if (error.status === 401) setFailure('Incorrect email or password. Try again.')
+            else if (error.status === 429) setFailure('Too many attempts. Please wait a few minutes and try again.')
+            else if (error.status === 0) setFailure("We couldn't reach the server. Check your connection and try again.")
             else setFailure("We couldn't sign you in. Please try again.")
             setSubmitting(false)
             document.getElementById('sign-in-password')?.focus()

@@ -7,11 +7,16 @@ import { hasAnyPermission } from '../utils/permissions'
 import { ApiError } from './ApiError'
 
 let actor = null
+let actorFromServer = false
 let expired = false
 let unauthorizedListener = null
 
-export function setMockActor(user) {
+// `fromServer` is true when the account came from the real backend (POST /auth/login or GET /auth/me).
+// Such an account does not exist in the mock data, so the mock services trust the permissions the
+// server reported. TEMPORARY: this exists only while some features still use mock services.
+export function setMockActor(user, { fromServer = false } = {}) {
     actor = user
+    actorFromServer = Boolean(user) && fromServer
     if (user) expired = false // signing in again starts a fresh session
 }
 
@@ -45,10 +50,10 @@ export const getMockActor = () => actor
 // deactivated person's next request is refused with 401 (UC-07).
 export function requireActor(permissions) {
     if (!actor) throw new ApiError(401, 'unauthenticated', 'Please sign in again.')
-        const current = db.users.find((user) => user.id === actor.id)
+        const current = actorFromServer ? { ...actor, isActive: true } : db.users.find((user) => user.id === actor.id)
     if (!current || !current.isActive) throw new ApiError(401, 'session_ended', 'Your session has ended.')
     if (permissions && !hasAnyPermission(actor, [].concat(permissions))) {
         throw new ApiError(403, 'forbidden', "You don't have permission to do that.")
     }
-    return actor
+    return current
 }
