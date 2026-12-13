@@ -45,6 +45,15 @@ describe('apiRequest', () => {
         expect(get.body).toBeUndefined()
     })
 
+    it('sends extra headers such as If-Match, without losing the standard ones', async () => {
+        fetchMock.mockImplementation(async () => respond(200, {}))
+        await apiRequest('/admin/scheduling-settings', { method: 'PATCH', body: {}, headers: { 'If-Match': '"3"' } })
+        const { headers } = fetchMock.mock.calls[0][1]
+        expect(headers['If-Match']).toBe('"3"')
+        expect(headers['X-Requested-With']).toBe('vmasms')
+        expect(headers['Content-Type']).toBe('application/json')
+    })
+
     it('returns the parsed JSON, or null for an empty body', async () => {
         fetchMock.mockResolvedValueOnce(respond(200, { user: { id: '1' } }))
         expect(await apiRequest('/auth/me')).toEqual({ user: { id: '1' } })

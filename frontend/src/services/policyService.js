@@ -4,10 +4,16 @@
 // whether a reason is required. The server enforces the rule either way.
 // default. The server enforces the rules either way. Returns { requireReason, defaultDurationMinutes }.
 import { db } from '../data/store'
+import { apiRequest } from './apiClient'
 import { mockApi } from './mockApi'
 import { requireActor } from './mockSession'
 
-export function getSchedulingPolicy() {
+export function getSchedulingPolicy(){
+    return apiRequest('scheduling-policy')
+}
+
+// SIMULATED copy, kept only for the simulated features and tests that still read db.settings.
+export function mockGetSchedulingPolicy() {
     return mockApi(() => {
         requireActor()
         return { 

@@ -3,7 +3,7 @@ import { db } from '../data/store'
 import { mockUsers } from '../data/mockUsers'
 import { setMockActor } from './mockSession'
 import { setSubmissionFault } from './mockFaults'
-import { getSchedulingPolicy } from './policyService'
+import { mockGetSchedulingPolicy as getSchedulingPolicy } from './policyService'
 import { submitRequest } from './publicRequestService'
 import { createRequest, findPossibleDuplicates, getStatusCounts, listRequests } from './requestService'
 

@@ -12,7 +12,7 @@ import { notifyUnauthorized } from './mockSession'
 
 const BASE_URL = import.meta.env?.VITE_API_BASE_URL ?? '/api/v1'
 
-export async function apiRequest(path, { method = 'GET', body, public: isPublic = false, signal } = {}) {
+export async function apiRequest(path, { method = 'GET', body, headers = {}, public: isPublic = false, signal } = {}) {
     let response
     try {
         response = await fetch(`${BASE_URL}${path}`, {
@@ -22,6 +22,7 @@ export async function apiRequest(path, { method = 'GET', body, public: isPublic 
             Accept: 'application/json',
             'X-Requested-With': 'vmasms',
             ...(body !== undefined && { 'Content-Type': 'application/json' }),
+            ...headers, //e.g. If-Match
         },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal,

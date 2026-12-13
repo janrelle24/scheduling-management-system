@@ -68,7 +68,7 @@ function Workspace({ initial }) {
         }))
         setErrors((current) =>
             Object.fromEntries(
-            Object.entries(current).filter(([key]) => key !== 'workingHours' && !key.startsWith(`workingHours.${index}.`)),
+                Object.entries(current).filter(([key]) => key !== 'workingHours' && !key.startsWith(`workingHours.${index}.`)),
             ),
         )
     }
@@ -118,13 +118,15 @@ function Workspace({ initial }) {
             toast.show({ tone: 'success', title: 'Settings saved.', message: 'The change is recorded in the audit log.' })
         } catch (error) {
             if (error.status === 422 && error.details?.fieldErrors) {
-            setErrors(error.details.fieldErrors)
-            focusFirstError(error.details.fieldErrors)
-            setFailure('Please correct the highlighted fields.')
+                setErrors(error.details.fieldErrors)
+                focusFirstError(error.details.fieldErrors)
+                setFailure('Please correct the highlighted fields.')
             } else if (error.status === 403) {
-            setFailure("You don't have permission to change the settings.")
+                setFailure("You don't have permission to change the settings.")
+            }else if (error.status === 409){
+                setFailure('Someone else saved changes to these settings while you were editing. Reload the page to see them, then make your changes again.')
             } else {
-            setFailure(NOT_SAVED)
+                setFailure(NOT_SAVED)
             }
         } finally {
             setSaving(false)
@@ -145,8 +147,8 @@ function Workspace({ initial }) {
         
             {saved.policyStatus === 'placeholder' && (
                 <Alert tone="warning" title="Proposed defaults.">
-                These values are proposals until the office approves its scheduling policy. Changing them here does not
-                approve them.
+                    These values are proposals until the office approves its scheduling policy. Changing them here does not
+                    approve them.
                 </Alert>
             )}
             {failure && <Alert tone="error">{failure}</Alert>}

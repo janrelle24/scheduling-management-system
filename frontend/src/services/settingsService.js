@@ -1,5 +1,7 @@
-// Mirrors: GET and PATCH /api/v1/admin/scheduling-settings   (settings.manage)
-// Other features read db.settings on every call, so a saved change takes effect everywhere at once.
+// REAL (calls the backend): GET and PATCH /api/v1/admin/scheduling-settings   (settings.manage).
+// The simulated versions below (mock...) remain only because other simulated features, and their tests,
+// still read db.settings. Until those features move to the backend, a REAL save does not change what the
+// simulated availability, approval and public form use. Remove the mock... functions then.
 import { db } from '../data/store'
 import { getNow } from '../utils/clock'
 import { getManilaDateStr, plusMinutes } from '../utils/datetime'
@@ -7,13 +9,40 @@ import { getOfficeRuleViolation } from '../utils/officeRules'
 import { PERMISSIONS } from '../utils/permissions'
 import { normalizeSettings, validateSettings } from '../utils/settingsValidators'
 import { ApiError } from './ApiError'
+import { apiRequest } from './apiClient'
 import { nowIso } from './decisions'
 import { mockApi } from './mockApi'
 import { requireAuthorized } from './security'
 
 const requireManager = () => requireAuthorized(PERMISSIONS.SETTINGS_MANAGE, 'Scheduling settings')
 
-export function getSchedulingSettings() {
+// The version of the settings this browser last read or saved. The server refuses a save made from an
+// older version (409), so two administrators cannot silently overwrite each other. Kept here so the page
+// does not need to know about versions.
+let knownVersion = null
+
+// REAL. GET /admin/scheduling-settings -> the settings object (it includes `version`).
+export async function getSchedulingSettings() {
+    const settings = await apiRequest('/admin/scheduling-settings')
+    knownVersion = settings.version
+    return settings
+}
+
+// REAL. PATCH /admin/scheduling-settings (the whole page in one save) -> { settings, changed, affectedAppointments }.
+// Errors: 401, 403, 400 version_required, 409 settings_changed (someone else saved first), 422 validation_failed
+// (details.fieldErrors keyed by path). The timezone, the policy status and the day groups cannot be changed from here.
+export async function updateSchedulingSettings(values) {
+    const result = await apiRequest('/admin/scheduling-settings', {
+        method: 'PATCH',
+        body: values,
+        headers: knownVersion ? { 'If-Match': `"${knownVersion}"` } : {},
+    })
+    knownVersion = result.settings.version
+    return result
+}
+
+// SIMULATED. GET /admin/scheduling-settings
+export function mockGetSchedulingSettings() {
     return mockApi(() => {
         requireManager()
         return db.settings
@@ -88,26 +117,24 @@ function findAffectedAppointments() {
 
 let newEntryCounter = 0
 
-// PATCH /admin/scheduling-settings   (the whole page in one save)
+// SIMULATED. PATCH /admin/scheduling-settings   (the whole page in one save)
 // -> { settings, changed, affectedAppointments }.  Errors: 401, 403, 422 validation_failed
 // (details.fieldErrors keyed by path). The timezone, the policy status and the day groups
 // (which days belong to which row) cannot be changed from here, whatever the browser sends.
-// The real backend saves in one transaction and should detect two administrators saving at the
-// same moment (e.g. an If-Match version).
-export function updateSchedulingSettings(values) {
+export function mockUpdateSchedulingSettings(values) {
     return mockApi(() => {
         const actor = requireManager()
         const current = db.settings
         const knownIds = new Set(current.unavailable.map((entry) => entry.id))
 
         if (!Array.isArray(values?.workingHours) || values.workingHours.length !== current.workingHours.length) {
-        throw new ApiError(422, 'validation_failed', 'Please correct the highlighted fields.', {
-            fieldErrors: { workingHours: 'The working-hours rows do not match.' },
-        })
+            throw new ApiError(422, 'validation_failed', 'Please correct the highlighted fields.', {
+                fieldErrors: { workingHours: 'The working-hours rows do not match.' },
+            })
         }
         const fieldErrors = validateSettings(values, { today: getManilaDateStr(getNow()), knownIds })
         if (Object.keys(fieldErrors).length > 0) {
-        throw new ApiError(422, 'validation_failed', 'Please correct the highlighted fields.', { fieldErrors })
+            throw new ApiError(422, 'validation_failed', 'Please correct the highlighted fields.', { fieldErrors })
         }
 
         const next = normalizeSettings(values)
@@ -115,7 +142,7 @@ export function updateSchedulingSettings(values) {
         next.workingHours = next.workingHours.map((group, index) => ({ ...current.workingHours[index], start: group.start, end: group.end }))
         // New entries (an id the server does not know) get a real id.
         next.unavailable = next.unavailable.map((entry) =>
-        knownIds.has(entry.id) ? entry : { ...entry, id: `unv-new-${(newEntryCounter += 1)}` },
+            knownIds.has(entry.id) ? entry : { ...entry, id: `unv-new-${(newEntryCounter += 1)}` },
         )
 
         const { changes, added, removed, edited } = describeChanges(current, next)
@@ -125,14 +152,14 @@ export function updateSchedulingSettings(values) {
 
         Object.assign(current, next) // timezone and policyStatus are untouched
         db.auditLogs.push({
-        id: `aud-new-${db.auditLogs.length + 1}`,
-        userId: actor.id,
-        action: 'settings.changed',
-        entityType: 'settings',
-        entityId: null,
-        details: { changes, added, removed, ...(edited ? { editedPeriods: true } : {}) },
-        ipAddress: null,
-        createdAt: nowIso(),
+            id: `aud-new-${db.auditLogs.length + 1}`,
+            userId: actor.id,
+            action: 'settings.changed',
+            entityType: 'settings',
+            entityId: null,
+            details: { changes, added, removed, ...(edited ? { editedPeriods: true } : {}) },
+            ipAddress: null,
+            createdAt: nowIso(),
         })
         return { settings: current, changed: true, affectedAppointments: findAffectedAppointments() }
     })

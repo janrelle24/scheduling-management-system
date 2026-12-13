@@ -5,7 +5,7 @@ import { cancelAppointment, checkAvailability, rescheduleAppointment } from './a
 import { evaluateSlot } from './availability'
 import { setEmailFault } from './mockFaults'
 import { setMockActor } from './mockSession'
-import { getSchedulingPolicy } from './policyService'
+import { mockGetSchedulingPolicy as getSchedulingPolicy } from './policyService'
 import { approveRequest, getRequest, rejectRequest } from './requestService'
 
 // Mock "now" is Mon Oct 26 2026, 10:15. Oct 27 has confirmed 9:00-10:00 and 15:00-16:00.
