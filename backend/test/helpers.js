@@ -54,3 +54,43 @@ export function sessionTokenFrom(response) {
   const header = (response.headers['set-cookie'] ?? []).find((cookie) => cookie.startsWith('vmasms_session='))
   return header ? header.split(';')[0].slice('vmasms_session='.length) : null
 }
+
+// ---- Feature 2 helpers ----
+// The default scheduling settings created by migration 003 (placeholders, not office policy).
+export const DEFAULT_SCHEDULING = {
+    version: 1,
+    policyStatus: 'placeholder',
+    workingHours: [
+      { label: 'Mon–Fri', daysOfWeek: [1, 2, 3, 4, 5], start: '08:00', end: '17:00' },
+      { label: 'Sat–Sun', daysOfWeek: [0, 6], start: null, end: null },
+    ],
+    defaultDurationMinutes: 60,
+    bufferMinutes: 0,
+    requireReasonOnRejectCancel: true,
+    emailOnDecision: true,
+    sendAcknowledgement: true,
+    retentionMonths: 24,
+    unavailable: [],
+}
+
+// Puts the settings row back to the defaults (plus any overrides): tests must not depend on each other.
+export async function resetSettings(pool, overrides = {}) {
+  await pool.query(`UPDATE system_settings SET value = $1, updated_by = NULL WHERE key = 'scheduling'`, [
+    JSON.stringify({ ...DEFAULT_SCHEDULING, ...overrides }),
+  ])
+}
+
+// A confirmed (by default) appointment with its own request. start/end are ISO strings.
+export async function createAppointmentRow(pool, { start, end, userId, status = 'confirmed' }) {
+  const ref = `T2-${Math.random().toString(36).slice(2, 10)}`
+  const request = await pool.query(
+      `INSERT INTO appointment_requests (reference_number, source, requester_name, purpose, preferred_start_at, status)
+      VALUES ($1, 'online', 'Test Person', 'Test purpose', $2, 'confirmed') RETURNING id`,
+      [ref, start],
+  )
+  const appointment = await pool.query(
+    `INSERT INTO appointments (request_id, start_at, end_at, status, confirmed_by) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    [request.rows[0].id, start, end, status, userId],
+  )
+  return { id: appointment.rows[0].id, requestId: request.rows[0].id, referenceNumber: ref }
+}

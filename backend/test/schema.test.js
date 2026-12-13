@@ -155,6 +155,22 @@ suite('database schema (needs TEST_DATABASE_URL)', () => {
         })
     })
 
+    describe('scheduling settings defaults', () => {
+        it('creates the single placeholder row, and migrating again does not duplicate or overwrite it', async () => {
+            const { rows } = await pool.query(`SELECT key, value, updated_by FROM system_settings`)
+            expect(rows).toHaveLength(1)
+            expect(rows[0].key).toBe('scheduling')
+            expect(rows[0].value).toEqual(DEFAULT_SCHEDULING)
+            expect(rows[0].updated_by).toBeNull()
+        
+            await pool.query(`UPDATE system_settings SET value = jsonb_set(value, '{bufferMinutes}', '30') WHERE key = 'scheduling'`)
+            expect(await runMigrations(pool)).toEqual([]) // nothing to apply
+            const after = (await pool.query(`SELECT value FROM system_settings WHERE key = 'scheduling'`)).rows[0]
+            expect(after.value.bufferMinutes).toBe(30) // an administrator's change is never reset by a migration
+            await pool.query(`UPDATE system_settings SET value = $1 WHERE key = 'scheduling'`, [JSON.stringify(DEFAULT_SCHEDULING)])
+        })
+    })
+
     describe('sessions', () => {
         const insertSession = (hash, { user = userId, expires = "now() + interval '1 hour'" } = {}) =>
         pool.query(`INSERT INTO sessions (user_id, token_hash, expires_at) VALUES ($1, $2, ${expires})`, [user, hash.padEnd(64, '0')])
