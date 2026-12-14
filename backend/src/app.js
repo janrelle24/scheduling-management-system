@@ -7,7 +7,10 @@ import { errorHandler } from './middleware/errorHandler.js'
 import { notFound } from './middleware/notFound.js'
 import { createRoutes } from './routes/index.js'
 
-const DEFAULT_SETTINGS = { nodeEnv: 'development', sessionIdleMinutes: 30, sessionMaxHours: 12, trustProxy: 0 }
+const DEFAULT_SETTINGS = { nodeEnv: 'development', sessionIdleMinutes: 30, sessionMaxHours: 12, trustProxy: 0,  appBaseUrl: 'http://localhost:5173',
+    devLogAccountLinks: false,
+    invitationHours: 72,
+    resetLinkMinutes: 60,}
 
 // Builds the Express app. The pool and logger are passed in (not imported) so tests can
 // give it a fake or deliberately broken database.

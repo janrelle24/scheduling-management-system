@@ -94,3 +94,30 @@ export async function createAppointmentRow(pool, { start, end, userId, status = 
   )
   return { id: appointment.rows[0].id, requestId: request.rows[0].id, referenceNumber: ref }
 }
+
+// ---- Feature 3 helpers ----
+import { hashToken } from '../src/utils/tokens.js'
+
+// A logger that keeps what it logs, so a test can read the invitation/reset link the server "delivers" in development.
+export function capturingLogger() {
+  const lines = []
+  const stream = { write: (chunk) => lines.push(JSON.parse(chunk)) }
+  return { logger: pino({ level: 'info' }, stream), lines }
+}
+
+// The raw token from the most recent "DEV ONLY" link line (optionally for one email).
+export function lastLinkToken(lines, email) {
+  const line = [...lines].reverse().find((entry) => entry.link && (!email || entry.email === email))
+  return line ? new URL(line.link).searchParams.get('token') : null
+}
+
+// Inserts a link directly (only its hash is stored) and returns the raw token. expiresInMinutes may be negative (already expired).
+export async function createAuthToken(pool, { userId, purpose = 'password_reset', expiresInMinutes = 60, used = false }) {
+  const token = `test-${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`
+  await pool.query(
+    `INSERT INTO auth_tokens (user_id, purpose, token_hash, created_at, expires_at, used_at)
+    VALUES ($1, $2, $3, now() - interval '1 day', now() + make_interval(mins => $4), $5)`,
+    [userId, purpose, hashToken(token), expiresInMinutes, used ? new Date() : null],
+  )
+  return token
+}

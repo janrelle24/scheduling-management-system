@@ -54,3 +54,8 @@ export async function deleteDeadSessionsForUser(db, userId, idleMinutes) {
         [userId, idleMinutes],
     )
 }
+
+// Ends EVERY session of one person (deactivation, password change).
+export async function deleteAllSessionsForUser(db, userId) {
+    await db.query('DELETE FROM sessions WHERE user_id = $1', [userId])
+}

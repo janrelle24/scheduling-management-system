@@ -23,6 +23,34 @@ describe('loadConfig', () => {
         expect(() => loadConfig({ ...good, TRUST_PROXY: '-1' })).toThrow(/TRUST_PROXY/)
     })
 
+    it('reads account-link settings, with development defaults', () => {
+        expect(loadConfig(good)).toMatchObject({
+            appBaseUrl: 'http://localhost:5173',
+            devLogAccountLinks: false,
+            invitationHours: 72,
+            resetLinkMinutes: 60,
+        })
+        expect(
+            loadConfig({ ...good, APP_BASE_URL: 'https://appointments.example.gov.ph/', DEV_LOG_ACCOUNT_LINKS: 'true', INVITATION_HOURS: '24', RESET_LINK_MINUTES: '30' }),
+        ).toMatchObject({ appBaseUrl: 'https://appointments.example.gov.ph', devLogAccountLinks: true, invitationHours: 24, resetLinkMinutes: 30 })
+    })
+
+    it('production must set APP_BASE_URL and can never print account links in the log', () => {
+        expect(() => loadConfig({ ...good, NODE_ENV: 'production' })).toThrow(/APP_BASE_URL is required in production/)
+        expect(() => loadConfig({ ...good, NODE_ENV: 'production', APP_BASE_URL: 'https://x.example', DEV_LOG_ACCOUNT_LINKS: 'true' })).toThrow(
+            /DEV_LOG_ACCOUNT_LINKS must not be enabled in production/,
+        )
+        expect(loadConfig({ ...good, NODE_ENV: 'production', APP_BASE_URL: 'https://x.example' }).devLogAccountLinks).toBe(false)
+    })
+
+    it('rejects bad account-link settings', () => {
+        expect(() => loadConfig({ ...good, APP_BASE_URL: 'ftp://x' })).toThrow(/APP_BASE_URL must start with/)
+        expect(() => loadConfig({ ...good, APP_BASE_URL: 'not a url' })).toThrow(/APP_BASE_URL is not a valid address/)
+        expect(() => loadConfig({ ...good, DEV_LOG_ACCOUNT_LINKS: 'maybe' })).toThrow(/DEV_LOG_ACCOUNT_LINKS/)
+        expect(() => loadConfig({ ...good, INVITATION_HOURS: '0' })).toThrow(/INVITATION_HOURS/)
+        expect(() => loadConfig({ ...good, RESET_LINK_MINUTES: '1' })).toThrow(/RESET_LINK_MINUTES/)
+    })
+
     it('fails fast when DATABASE_URL is missing', () => {
         expect(() => loadConfig({})).toThrow(/DATABASE_URL is required/)
     })

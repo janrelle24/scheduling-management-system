@@ -47,6 +47,38 @@ export function loadConfig(env = process.env) {
         problems.push('TRUST_PROXY must be a whole number from 0 to 10')
     }
 
+    // Where invitation and reset links point (the frontend). Required in production: a wrong default
+    // would send people to the wrong place.
+    const appBaseUrlText = env.APP_BASE_URL || (nodeEnv === 'production' ? '' : 'http://localhost:5173')
+    let appBaseUrl = ''
+    if (!appBaseUrlText) {
+        problems.push('APP_BASE_URL is required in production (the address of the frontend, e.g. https://appointments.example.gov.ph)')
+    } else {
+        try {
+        const { protocol } = new URL(appBaseUrlText)
+        if (protocol !== 'http:' && protocol !== 'https:') problems.push('APP_BASE_URL must start with http:// or https://')
+        appBaseUrl = appBaseUrlText.replace(/\/+$/, '')
+        } catch {
+        problems.push('APP_BASE_URL is not a valid address')
+        }
+    }
+
+    // DEVELOPMENT ONLY: print invitation and reset links in the server log (no email is sent yet).
+    // A link in a log is a password in a log, so this can never be switched on in production.
+    const devLogText = (env.DEV_LOG_ACCOUNT_LINKS || 'false').toLowerCase()
+    if (!['true', 'false'].includes(devLogText)) problems.push('DEV_LOG_ACCOUNT_LINKS must be true or false')
+    if (devLogText === 'true' && nodeEnv === 'production') problems.push('DEV_LOG_ACCOUNT_LINKS must not be enabled in production')
+
+    // Link lifetimes are PLACEHOLDERS until the office decides its security policy.
+    const invitationHours = Number(env.INVITATION_HOURS || 72)
+    if (!Number.isInteger(invitationHours) || invitationHours < 1 || invitationHours > 720) {
+        problems.push('INVITATION_HOURS must be a whole number from 1 to 720')
+    }
+    const resetLinkMinutes = Number(env.RESET_LINK_MINUTES || 60)
+    if (!Number.isInteger(resetLinkMinutes) || resetLinkMinutes < 5 || resetLinkMinutes > 1440) {
+        problems.push('RESET_LINK_MINUTES must be a whole number from 5 to 1440')
+    }
+
     if (problems.length > 0) {
         throw new Error(`Invalid configuration:\n - ${problems.join('\n - ')}`)
     }
@@ -60,5 +92,9 @@ export function loadConfig(env = process.env) {
         sessionIdleMinutes,
         sessionMaxHours,
         trustProxy,
+        appBaseUrl,
+        devLogAccountLinks: devLogText === 'true',
+        invitationHours,
+        resetLinkMinutes,
     } 
 }

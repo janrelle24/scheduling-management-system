@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { runMigrations } from '../src/db/migrate.js'
-import { createTestPool, TEST_DATABASE_URL } from './helpers.js'
+import { createTestPool, DEFAULT_SCHEDULING, TEST_DATABASE_URL } from './helpers.js'
 
 // PostgreSQL error codes we expect
 const EXCLUSION_VIOLATION = '23P01'
@@ -168,6 +168,50 @@ suite('database schema (needs TEST_DATABASE_URL)', () => {
             const after = (await pool.query(`SELECT value FROM system_settings WHERE key = 'scheduling'`)).rows[0]
             expect(after.value.bufferMinutes).toBe(30) // an administrator's change is never reset by a migration
             await pool.query(`UPDATE system_settings SET value = $1 WHERE key = 'scheduling'`, [JSON.stringify(DEFAULT_SCHEDULING)])
+        })
+    })
+
+    describe('scheduling settings defaults', () => {
+        it('creates the single placeholder row, and migrating again does not duplicate or overwrite it', async () => {
+            const { rows } = await pool.query(`SELECT key, value, updated_by FROM system_settings`)
+            expect(rows).toHaveLength(1)
+            expect(rows[0].key).toBe('scheduling')
+            expect(rows[0].value).toEqual(DEFAULT_SCHEDULING)
+            expect(rows[0].updated_by).toBeNull()
+        
+            await pool.query(`UPDATE system_settings SET value = jsonb_set(value, '{bufferMinutes}', '30') WHERE key = 'scheduling'`)
+            expect(await runMigrations(pool)).toEqual([]) // nothing to apply
+            const after = (await pool.query(`SELECT value FROM system_settings WHERE key = 'scheduling'`)).rows[0]
+            expect(after.value.bufferMinutes).toBe(30) // an administrator's change is never reset by a migration
+            await pool.query(`UPDATE system_settings SET value = $1 WHERE key = 'scheduling'`, [JSON.stringify(DEFAULT_SCHEDULING)])
+        })
+    })
+
+    describe('auth_tokens', () => {
+        const insertToken = (hash, { user = userId, purpose = 'invitation', expires = "now() + interval '1 hour'" } = {}) =>
+            pool.query(`INSERT INTO auth_tokens (user_id, purpose, token_hash, expires_at) VALUES ($1, $2, $3, ${expires})`, [user, purpose, hash.padEnd(64, '0')])
+    
+        it('stores a link, and refuses a duplicate token hash', async () => {
+            await insertToken('bbb1')
+            await expectDbError(insertToken('bbb1'), UNIQUE_VIOLATION)
+        })
+    
+        it('only knows the two purposes', async () => {
+            await insertToken('bbb2', { purpose: 'password_reset' })
+            await expectDbError(insertToken('bbb3', { purpose: 'login' }), CHECK_VIOLATION)
+        })
+    
+        it('refuses a link that expires before it was created', async () => {
+            await expectDbError(insertToken('bbb4', { expires: "now() - interval '1 hour'" }), CHECK_VIOLATION)
+        })
+    
+        it('a new link starts unused, and links are removed together with their user', async () => {
+            const { rows } = await pool.query(`INSERT INTO users (full_name, email, role) VALUES ('Temp', 'temp-token@example.com', 'staff') RETURNING id`)
+            await insertToken('bbb5', { user: rows[0].id })
+            const row = (await pool.query('SELECT used_at FROM auth_tokens WHERE token_hash = $1', ['bbb5'.padEnd(64, '0')])).rows[0]
+            expect(row.used_at).toBeNull()
+            await pool.query('DELETE FROM users WHERE id = $1', [rows[0].id])
+            expect((await pool.query('SELECT 1 FROM auth_tokens WHERE token_hash = $1', ['bbb5'.padEnd(64, '0')])).rowCount).toBe(0)
         })
     })
 

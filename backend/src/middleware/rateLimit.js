@@ -43,3 +43,33 @@ export function createLoginLimiters(limits = LOGIN_LIMITS) {
     })
     return [perIp, perEmail]
 }
+
+// PLACEHOLDER policy, like the login limits. Unlike login, EVERY request counts here: the answer is always "ok",
+// so there is no "failed attempt" to count.
+export const RECOVERY_LIMITS = {
+    forgotPerEmail: { windowMs: 60 * 60 * 1000, limit: 3 },
+    forgotPerIp: { windowMs: 15 * 60 * 1000, limit: 10 },
+    tokenPerIp: { windowMs: 15 * 60 * 1000, limit: 20 },
+}
+
+  // Brakes for the public recovery endpoints. A factory, so each app (and each test) has fresh counters.
+  //  - forgotPassword: per IP, and per email text (any text: it reveals nothing about which accounts exist)
+  //  - token: per IP, for checking and using a link
+export function createRecoveryLimiters(limits = RECOVERY_LIMITS) {
+    const base = { standardHeaders: false, legacyHeaders: false, handler: tooManyAttempts }
+    const ipKey = (req) => ipKeyGenerator(req.ip)
+    return {
+        forgotPassword: [
+            rateLimit({ ...base, ...limits.forgotPerIp, keyGenerator: ipKey }),
+            rateLimit({
+            ...base,
+            ...limits.forgotPerEmail,
+            keyGenerator: (req) => {
+                const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 255) : ''
+                return email ? `email:${email}` : `ip:${ipKeyGenerator(req.ip)}`
+            },
+            }),
+        ],
+        token: rateLimit({ ...base, ...limits.tokenPerIp, keyGenerator: ipKey }),
+    }
+}

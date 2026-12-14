@@ -7,7 +7,7 @@ import { errorHandler } from '../src/middleware/errorHandler.js'
 import { requireAuth } from '../src/middleware/requireAuth.js'
 import { requirePermission } from '../src/middleware/requirePermission.js'
 import { createSession } from '../src/repositories/sessions.repository.js'
-import { effectivePermissions, hasAnyPermission, PERMISSIONS } from '../src/utils/permissions.js'
+import { allowedPermissions, effectivePermissions, hasAnyPermission, normalizePermissions, PERMISSIONS } from '../src/utils/permissions.js'
 import { generateSessionToken, hashToken } from '../src/utils/tokens.js'
 import { createTestPool, createUser, ensureSchema, silentLogger, TEST_DATABASE_URL } from './helpers.js'
 
@@ -29,6 +29,32 @@ describe('permission rules (no database)', () => {
     it('does not add anything for staff', () => {
         expect(effectivePermissions('staff', ['reports.view'])).toEqual(['reports.view'])
         expect(effectivePermissions('staff', [])).toEqual([])
+    })
+
+    it('staff may hold the ten request/appointment/report permissions; only administrators may hold the audit and email ones', () => {
+        expect(allowedPermissions('staff')).toHaveLength(10)
+        expect(allowedPermissions('staff')).not.toContain('users.manage')
+        expect(allowedPermissions('staff')).not.toContain('audit_logs.view')
+        expect(allowedPermissions('administrator')).toEqual(expect.arrayContaining(['audit_logs.view', 'email_notifications.view', 'users.manage', 'settings.manage']))
+        expect(allowedPermissions('administrator')).toHaveLength(14)
+        // every allowed key is a real permission key
+        for (const key of allowedPermissions('administrator')) expect(PERMISSIONS).toContain(key)
+    })
+
+    it('normalizePermissions: sorts, de-duplicates, adds the administrator fixed ones, and reports what the role may not hold', () => {
+        expect(normalizePermissions('staff', ['reports.view', 'requests.view', 'reports.view'])).toEqual({
+            permissions: ['reports.view', 'requests.view'],
+            invalid: [],
+        })
+        expect(normalizePermissions('administrator', ['audit_logs.view'])).toEqual({
+            permissions: ['audit_logs.view', 'settings.manage', 'users.manage'],
+            invalid: [],
+        })
+        expect(normalizePermissions('staff', ['users.manage', 'audit_logs.view', 'nonsense', 'nonsense', 'requests.view'])).toEqual({
+            permissions: ['requests.view'],
+            invalid: ['users.manage', 'audit_logs.view', 'nonsense'],
+        })
+        expect(normalizePermissions('administrator', ['bogus']).invalid).toEqual(['bogus'])
     })
 
     it('hasAnyPermission: any one is enough; empty list means any signed-in user; no user means no', () => {
