@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { db } from '../data/store'
 import { mockUsers } from '../data/mockUsers'
-import { DEMO_PASSWORD, checkResetToken, forgotPassword, mockLogin as login, resetPassword } from './authService'
+import { DEMO_PASSWORD, mockCheckResetToken as checkResetToken, mockForgotPassword as forgotPassword, mockLogin as login, mockResetPassword as resetPassword } from './authService'
 import { expireMockSession, onUnauthorized, setMockActor } from './mockSession'
 import { listRequests, rejectRequest } from './requestService'
 

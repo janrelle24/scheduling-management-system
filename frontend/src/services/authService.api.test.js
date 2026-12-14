@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getCurrentUser, login, logout } from './authService'
+import { checkResetToken, forgotPassword, getCurrentUser, login, logout, resetPassword } from './authService'
 import { onUnauthorized, requireActor, setMockActor } from './mockSession'
 
 const respond = (status, body) => new Response(JSON.stringify(body), { status })
@@ -69,9 +69,68 @@ describe('real sign-in service', () => {
         expect(await failure(getCurrentUser())).toMatchObject({ status: 401 })
         expect(listener).not.toHaveBeenCalled() // no "session timed out" screen on first load
     })
+})
+
+describe('real account recovery service', () => {
+    const lastRequest = () => {
+        const [url, init] = fetchMock.mock.calls.at(-1)
+        return { url, method: init.method, body: JSON.parse(init.body) }
+    }
+
+    it('forgotPassword POSTs the email (body, public) and returns { ok }', async () => {
+        fetchMock.mockImplementation(async () => respond(200, { ok: true }))
+        expect(await forgotPassword({ email: 'ana@example.com' })).toEqual({ ok: true })
+        expect(lastRequest()).toEqual({ url: '/api/v1/auth/forgot-password', method: 'POST', body: { email: 'ana@example.com' } })
     })
 
-    describe('mock services with a real (server) account', () => {
+    it('checkResetToken sends the token in the BODY, never in the URL', async () => {
+        fetchMock.mockImplementation(async () => respond(200, { valid: true }))
+        expect(await checkResetToken({ token: 'secret-link-token' })).toEqual({ valid: true })
+        const request = lastRequest()
+        expect(request).toEqual({ url: '/api/v1/auth/check-reset-token', method: 'POST', body: { token: 'secret-link-token' } })
+        expect(request.url).not.toContain('secret-link-token')
+    })
+
+    it('resetPassword POSTs token and new password', async () => {
+        fetchMock.mockImplementation(async () => respond(200, { ok: true }))
+        await resetPassword({ token: 't', newPassword: 'a-long-new-passphrase' })
+        expect(lastRequest()).toEqual({ url: '/api/v1/auth/reset-password', method: 'POST', body: { token: 't', newPassword: 'a-long-new-passphrase' } })
+    })
+
+    it('these are public calls: even a 401 from them is not a "your session ended" sign-out', async () => {
+        const listener = vi.fn()
+        onUnauthorized(listener)
+        const calls = [
+            () => forgotPassword({ email: 'a@b.co' }),
+            () => checkResetToken({ token: 't' }),
+            () => resetPassword({ token: 't', newPassword: 'a-long-new-passphrase' }),
+        ]
+        for (const call of calls) {
+            fetchMock.mockImplementationOnce(async () => respond(401, { status: 401, code: 'unauthenticated', message: 'm', details: null }))
+            expect(await failure(call())).toMatchObject({ status: 401 })
+        }
+        expect(listener).not.toHaveBeenCalled()
+    })
+
+    it('errors reach the screens, and a bad link or rate limit is never mistaken for a session timeout', async () => {
+        const listener = vi.fn()
+        onUnauthorized(listener)
+        const cases = [
+            [400, 'invalid_token'],
+            [422, 'validation_failed'],
+            [429, 'too_many_requests'],
+        ]
+        for (const [status, code] of cases) {
+            fetchMock.mockImplementationOnce(async () => respond(status, { status, code, message: 'm', details: null }))
+            expect(await failure(resetPassword({ token: 't', newPassword: 'x' }))).toMatchObject({ status, code })
+        }
+        fetchMock.mockImplementationOnce(async () => respond(429, { status: 429, code: 'too_many_requests', message: 'm', details: null }))
+        expect(await failure(forgotPassword({ email: 'a@b.co' }))).toMatchObject({ status: 429 })
+        expect(listener).not.toHaveBeenCalled()
+    })
+})
+
+describe('mock services with a real (server) account', () => {
     it('trusts the permissions the server reported, even though the account is not in the mock data', () => {
         setMockActor({ ...user, permissions: ['requests.view'] }, { fromServer: true })
         expect(requireActor('requests.view').id).toBe('u-1')

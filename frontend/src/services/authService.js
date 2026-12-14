@@ -1,9 +1,10 @@
-// Sign-in, sign-out and "who am I" are REAL (they call the backend: login, logout, me).
-// Password recovery and invitations below are still SIMULATED (development only) until the
-// backend builds them: nothing there is secure, it only lets every screen be built and tested.
+// REAL (call the backend): sign-in, sign-out, "who am I", and account recovery (forgot password, check the
+// link, set a new password: the last one is also how an invited person chooses a first password).
+// SIMULATED (mock... functions and issueInvitation, development only): they stay only because the simulated
+// accounts and their tests still use them. Nothing in the simulated part is secure.
 //
-// Mirrors: POST /auth/login, POST /auth/logout, POST /auth/forgot-password, GET and POST for
-// the reset link (check, then POST /auth/reset-password). All of these are PUBLIC endpoints.
+// Mirrors: POST /auth/login, POST /auth/logout, GET /auth/me, POST /auth/forgot-password,
+// POST /auth/check-reset-token, POST /auth/reset-password. All of these are PUBLIC endpoints.
 import { db } from '../data/store'
 import { getNow } from '../utils/clock'
 import { plusMinutes, toManilaIso } from '../utils/datetime'
@@ -38,7 +39,7 @@ function validationError(fieldErrors) {
 // REAL. POST /auth/login  { email, password } -> { user }   (the same shape as GET /auth/me)
 // The server sets the session cookie. Errors: 401 invalid_credentials (the same for an unknown email,
 // a wrong password and a deactivated account), 422 validation_failed, 429 too_many_requests.
-export async function login({ email, password }) {
+/*export async function login({ email, password }) {
     console.log('login() called', email)
     try {
         const result = await apiRequest('/auth/login', { method: 'POST', body: { email, password }, public: true })
@@ -49,6 +50,9 @@ export async function login({ email, password }) {
         throw error
     }
     //return apiRequest('/auth/login', { method: 'POST', body: { email, password }, public: true })
+}*/
+export function login({ email, password }) {
+    return apiRequest('/auth/login', { method: 'POST', body: { email, password }, public: true })
 }
 
 // REAL. POST /auth/logout. Ends the session on the server and clears the cookie.
@@ -96,11 +100,32 @@ export function mockLogin({ email, password }) {
     )
 }
 
+// REAL. POST /auth/forgot-password  { email } -> { ok: true }
+// The answer is identical whether or not the account exists. Only a real, active account gets a single-use
+// link, by email (a newer link replaces an older one). Errors: 422 (malformed email), 429 (too many requests).
+export function forgotPassword({ email }) {
+    return apiRequest('/auth/forgot-password', { method: 'POST', body: { email }, public: true })
+}
+
+// REAL. POST /auth/check-reset-token  { token } -> { valid }. Opening the link: is it still good?
+// "Invalid", "expired", "used" and "account deactivated" all look the same, on purpose.
+// (POST with the token in the body, not GET with it in the URL: URLs end up in logs.)
+export function checkResetToken({ token }) {
+    return apiRequest('/auth/check-reset-token', { method: 'POST', body: { token }, public: true })
+}
+
+// REAL. POST /auth/reset-password  { token, newPassword } -> { ok: true }
+// Errors: 400 invalid_token (unknown, used, expired), 422 (password rule), 429. The link is checked first, so a
+// bad link learns nothing about the password rule. Success spends the link and signs the account out everywhere.
+export function resetPassword({ token, newPassword }) {
+    return apiRequest('/auth/reset-password', { method: 'POST', body: { token, newPassword }, public: true })
+}
+
 // POST /auth/forgot-password  { email } -> { ok: true }
 // The answer is identical whether or not the account exists. Only a real, active account gets a
 // single-use link (a newer link replaces an older one). The real backend emails it.
 // In development builds the response also carries the link's token, since no email is sent.
-export function forgotPassword({ email }) {
+export function mockForgotPassword({ email }) {
     return mockApi(
         () => {
             const fieldErrors = validateForgotPassword({ email: email ?? '' })
@@ -132,7 +157,7 @@ function findUsableToken(token) {
 
 
 // Opening the reset link: is it still good? -> { valid }
-export function checkResetToken({ token }) {
+export function mockCheckResetToken({ token }) {
     return mockApi(() => ({ valid: Boolean(token && findUsableToken(token)) }), { public: true })
 }
 
@@ -140,7 +165,7 @@ export function checkResetToken({ token }) {
 // Errors: 400 invalid_token (unknown, used or expired), 422 (password rule).
 // The token is checked first, so a bad link learns nothing about the password rule.
 // Success spends the token (single use) and every other link of that account.
-export function resetPassword({ token, newPassword }) {
+export function mockResetPassword({ token, newPassword }) {
     return mockApi(
         () => {
             const entry = token ? findUsableToken(token) : null

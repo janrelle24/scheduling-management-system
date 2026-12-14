@@ -22,7 +22,7 @@ import { listAuditLogs } from '../../services/auditService'
 import { listEmailNotifications } from '../../services/notificationService'
 import { getAppointmentReport } from '../../services/reportService'
 import { getRequest, listRequests } from '../../services/requestService'
-import { listUsers } from '../../services/userService'
+import { mockListUsers as listUsers } from '../../services/userService'
 import { runMockDataChecks } from './mockDataChecks'
 
 async function loadDemo() {

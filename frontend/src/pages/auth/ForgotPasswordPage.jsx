@@ -33,6 +33,7 @@ function ForgotPasswordPage(){
             setSent(await forgotPassword({ email: email.trim() }))
             } catch (serverError) {
             if (serverError.status === 422) setError(serverError.details?.fieldErrors?.email)
+            else if (serverError.status === 429) setFailure('Too many requests. Please wait a few minutes and try again.')
             else setFailure("We couldn't send the link. Please try again.")
             } finally {
             setSubmitting(false)

@@ -1,11 +1,13 @@
-// Mirrors: GET/POST /api/v1/users, GET/PATCH /api/v1/users/:id, PUT /api/v1/users/:id/permissions
-// All need users.manage, enforced HERE (the screen's checks are only a courtesy, FR-02, UC-07).
-// Account changes are audited; passwords and invitation links never are.
+// REAL (calls the backend): GET/POST /api/v1/users, GET/PATCH /api/v1/users/:id. All need users.manage,
+// enforced by the SERVER (the screen's checks are only a courtesy, FR-02, UC-07). Permissions are saved with
+// the same PATCH (no separate PUT). The mock... functions below are the SIMULATED versions; they stay only
+// because simulated features and their tests still use the mock accounts. Remove them with the mock layer.
 import { db } from '../data/store'
 import { normalizePermissions } from '../utils/accountPermissions'
 import { PERMISSIONS } from '../utils/permissions'
 import { validateAccountForm } from '../utils/validators'
 import { ApiError } from './ApiError'
+import { apiRequest } from './apiClient'
 import { SHOW_DEV_HELPERS, issueInvitation } from './authService'
 import { nowIso } from './decisions'
 import { mockApi } from './mockApi'
@@ -78,16 +80,50 @@ const findUser = (id) => {
 
 const sameList = (a, b) => a.length === b.length && a.every((value, index) => value === b[index])
 
+// ---- REAL ----------------------------------------------------------------------------------------------
+
+// GET /users -> { items, total }. Every account, deactivated ones included, with the permissions each can really use.
+
 // GET /users -> { items, total }
 export function listUsers() {
+    return apiRequest('/users')
+}
+
+// GET /users/:id -> the account. 404 if there is none.
+export function getUser(id) {
+    return apiRequest(`/users/${encodeURIComponent(id)}`)
+}
+
+// POST /users -> { user, invitation: 'queued' }. The new person gets a single-use link to choose a password and
+// cannot sign in until they do. Errors: 409 duplicate_email, 422 validation_failed (fieldErrors) or invalid_permission.
+export function createUser({ fullName, email, role, permissions }) {
+    return apiRequest('/users', { method: 'POST', body: { fullName, email, role, permissions } })
+}
+
+// PATCH /users/:id -> { user, changed }. Name, role and permissions are saved together.
+// Errors: 404, 409 last_administrator, 422 validation_failed or invalid_permission.
+export function updateUser(id, { fullName, role, permissions }) {
+    return apiRequest(`/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: { fullName, role, permissions } })
+}
+
+// PATCH /users/:id { isActive } -> { user, changed }. Deactivating also signs the person out everywhere.
+// Error: 409 last_administrator (details.action).
+export function setUserActive(id, isActive) {
+    return apiRequest(`/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: { isActive } })
+}
+
+// ---- SIMULATED -----------------------------------------------------------------------------------------
+
+// GET /users -> { items, total }
+export function mockListUsers() {
     return mockApi(() => {
         requireManager()
         return { items: db.users.map(toAccount), total: db.users.length }
     })
 }
 
-// GET /users/:id
-export function getUser(id) {
+  // GET /users/:id
+export function mockGetUser(id) {
     return mockApi(() => {
         requireManager()
         return toAccount(findUser(id))
@@ -98,40 +134,40 @@ export function getUser(id) {
 // -> { user, invitation: 'queued', devInviteToken? }
 // 422 validation / invalid permission, 409 duplicate_email. The person chooses their own password
 // through the invitation link; until then they cannot sign in.
-export function createUser({ fullName, email, role, permissions }) {
+export function mockCreateUser({ fullName, email, role, permissions }) {
     return mockApi(() => {
         const actor = requireManager()
         const fieldErrors = validateAccountForm({ fullName, email, role })
         if (Object.keys(fieldErrors).length > 0) throw validationError(fieldErrors)
-
-    const normalizedEmail = normalizeEmail(email)
+    
+        const normalizedEmail = normalizeEmail(email)
         if (db.users.some((user) => normalizeEmail(user.email) === normalizedEmail)) {
             throw new ApiError(409, 'duplicate_email', 'An account with this email already exists.', {
             fieldErrors: { email: 'An account with this email already exists.' },
             })
         }
-    const granted = checkedPermissions(role, permissions)
-
-    const user = {
-        id: `user-new-${db.users.length + 1}`,
-        fullName: cleanName(fullName),
-        email: normalizedEmail,
-        role,
-        isActive: true,
-        permissions: granted,
-    }
-    db.users.push(user)
-    writeAudit(actor.id, 'user.created', { targetId: user.id, targetName: user.fullName, role })
-    const token = issueInvitation(user.id)
-    return SHOW_DEV_HELPERS
-        ? { user: toAccount(user), invitation: 'queued', devInviteToken: token }
-        : { user: toAccount(user), invitation: 'queued' }
-    })
+        const granted = checkedPermissions(role, permissions)
+    
+        const user = {
+            id: `user-new-${db.users.length + 1}`,
+            fullName: cleanName(fullName),
+            email: normalizedEmail,
+            role,
+            isActive: true,
+            permissions: granted,
+        }
+        db.users.push(user)
+        writeAudit(actor.id, 'user.created', { targetId: user.id, targetName: user.fullName, role })
+        const token = issueInvitation(user.id)
+        return SHOW_DEV_HELPERS
+            ? { user: toAccount(user), invitation: 'queued', devInviteToken: token }
+            : { user: toAccount(user), invitation: 'queued' }
+        })
 }
 
 // PATCH /users/:id (+ PUT /users/:id/permissions in one save)  { fullName, role, permissions }
 // -> { user, changed }. Refuses to demote the last active administrator.
-export function updateUser(id, { fullName, role, permissions }) {
+export function mockUpdateUser(id, { fullName, role, permissions }) {
     return mockApi(() => {
         const actor = requireManager()
         const user = findUser(id)
@@ -177,7 +213,7 @@ export function updateUser(id, { fullName, role, permissions }) {
 // PATCH /users/:id  { isActive }  -> { user, changed }
 // A deactivated account keeps its history and cannot sign in; its next request fails with 401.
 // Refuses to deactivate the last active administrator.
-export function setUserActive(id, isActive) {
+export function mockSetUserActive(id, isActive) {
     return mockApi(() => {
         const actor = requireManager()
         const user = findUser(id)

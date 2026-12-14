@@ -3,7 +3,7 @@ import { db } from '../data/store'
 import { DEMO_PASSWORD, checkResetToken, mockLogin as login, resetPassword } from './authService'
 import { setMockActor } from './mockSession'
 import { approveRequest, rejectRequest } from './requestService'
-import { createUser, getUser, listUsers, setUserActive, updateUser } from './userService'
+import { mockCreateUser as createUser, mockGetUser as getUser, mockListUsers as listUsers, MockSetUserActive as setUserActive, mockUpdateUser as updateUser } from './userService'
 
 // Elena is the only administrator. Marco and Liza are staff, Ben is deactivated.
 const as = (id) => setMockActor(db.users.find((candidate) => candidate.id === id)) // includes accounts created during the test
