@@ -1,5 +1,6 @@
-// Mirrors: POST /api/v1/public/appointment-requests  (public, rate-limited)
-// The mock writes to the in-memory database only. Nothing is saved after a refresh.
+// REAL (calls the backend): POST /api/v1/public/appointment-requests  (public, rate-limited).
+// The mockSubmitRequest below is the SIMULATED version. It stays only because simulated features and their tests
+// still create their sample requests with it. Remove it with the mock layer.
 import { db } from '../data/store'
 import { getNow } from '../utils/clock'
 import {
@@ -11,6 +12,7 @@ import {
 import { getOfficeRuleViolation } from '../utils/officeRules'
 import { validateRequestForm } from '../utils/validators'
 import { ApiError } from './ApiError'
+import { apiRequest } from './apiClient'
 import { getSubmissionFault } from './mockFaults'
 import { mockApi } from './mockApi'
 import { insertPendingRequest, timeMayBeUnavailable } from './requestRecords'
@@ -62,7 +64,21 @@ function findLikelyDuplicate(values, preferredStartAt, now) {
 // values: { fullName, email, phone, purpose, date, startTime }
 // Success returns what the confirmation page needs (never internal ids).
 // Failures throw ApiError: 422 (details.fieldErrors), 409, 429, 500.
-export function submitRequest(values) {
+// REAL. Sends the form's six fields; the server re-checks everything, applies the office's CURRENT hours and holidays,
+// and returns { referenceNumber, status, preferredStartAt, preferredEndAt, requesterEmail, acknowledgement,
+// timeMayBeUnavailable }. Errors: 422 (details.fieldErrors keyed by field), 409 duplicate_submission, 429, and
+// status 0 / network_error if the server cannot be reached.
+// NOTE: a request submitted here is NOT visible in the staff screens yet (they still show simulated data).
+export function submitRequest({ fullName, email, phone, purpose, date, startTime }) {
+    return apiRequest('/public/appointment-requests', {
+        method: 'POST',
+        body: { fullName, email, phone, purpose, date, startTime },
+        public: true,
+    })
+}
+
+// SIMULATED version of the same call (writes to the in-memory database only; nothing survives a refresh).
+export function mockSubmitRequest(values) {
     return mockApi(() => {
         const fault = getSubmissionFault()
         if (fault === 'network_error') throw new TypeError('Failed to fetch')

@@ -4,7 +4,7 @@ import { evaluateSlot } from './availability'
 import { setEmailFault } from './mockFaults'
 import { setMockActor } from './mockSession'
 import { mockGetSchedulingPolicy as getSchedulingPolicy } from './policyService'
-import { submitRequest } from './publicRequestService'
+import { mockSubmitRequest as submitRequest } from './publicRequestService'
 import { approveRequest, createRequest, rejectRequest } from './requestService'
 import { getSchedulingSettings, updateSchedulingSettings } from './settingsService'
 

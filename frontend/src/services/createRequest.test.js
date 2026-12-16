@@ -4,7 +4,7 @@ import { mockUsers } from '../data/mockUsers'
 import { setMockActor } from './mockSession'
 import { setSubmissionFault } from './mockFaults'
 import { mockGetSchedulingPolicy as getSchedulingPolicy } from './policyService'
-import { submitRequest } from './publicRequestService'
+import { mockSubmitRequest as submitRequest } from './publicRequestService'
 import { createRequest, findPossibleDuplicates, getStatusCounts, listRequests } from './requestService'
 
 // Mock "now" is Mon Oct 26 2026, 10:15. Marco can create requests; Liza cannot.
