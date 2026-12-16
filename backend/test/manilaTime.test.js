@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayOfWeek, getManilaDateStr, getManilaTimeStr, plusMinutes, toManilaIso } from '../src/utils/manilaTime.js'
+import { dayOfWeek, formatClock, fromManila, getManilaDateStr, getManilaTimeStr, plusMinutes, toManilaIso } from '../src/utils/manilaTime.js'
 
 describe('Manila time helpers', () => {
     it('converts an instant to the Manila calendar date and clock time', () => {
@@ -55,5 +55,19 @@ describe('Manila time helpers', () => {
 
     it('plusMinutes adds exact minutes', () => {
         expect(plusMinutes(new Date('2026-10-26T01:00:00Z'), 90).toISOString()).toBe('2026-10-26T02:30:00.000Z')
+    })
+
+    it('fromManila turns what a person typed in Manila into the exact instant', () => {
+        expect(fromManila('2026-10-27', '09:30').toISOString()).toBe('2026-10-27T01:30:00.000Z')
+        expect(fromManila('2026-10-27', '00:30').toISOString()).toBe('2026-10-26T16:30:00.000Z') // the previous day in UTC
+        expect(getManilaDateStr(fromManila('2026-10-27', '00:30'))).toBe('2026-10-27') // and back again
+    })
+    
+    it('formatClock writes 12-hour times for messages', () => {
+        expect(formatClock('08:00')).toBe('8:00 AM')
+        expect(formatClock('17:00')).toBe('5:00 PM')
+        expect(formatClock('00:15')).toBe('12:15 AM')
+        expect(formatClock('12:30')).toBe('12:30 PM')
+        expect(formatClock('23:45')).toBe('11:45 PM')
     })
 })

@@ -73,3 +73,26 @@ export function createRecoveryLimiters(limits = RECOVERY_LIMITS) {
         token: rateLimit({ ...base, ...limits.tokenPerIp, keyGenerator: ipKey }),
     }
 }
+
+// PLACEHOLDER policy until the office decides. Every request counts (even a refused one: it still costs work).
+//  - per IP: generous, because many people on a mobile network can share ONE public IP address
+//  - per email and per phone: the important brake. The form sends an acknowledgement to the address it is given, so
+//    without this anyone could flood a third person's inbox. (CAPTCHA is a separate, later decision.)
+export const PUBLIC_REQUEST_LIMITS = {
+    perIp: { windowMs: 15 * 60 * 1000, limit: 10 },
+    perContact: { windowMs: 60 * 60 * 1000, limit: 3 },
+}
+
+    const emailKey = (req) => (typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase().slice(0, 255) : '')
+    const phoneKey = (req) => (typeof req.body?.phone === 'string' ? req.body.phone.replace(/\D/g, '').slice(0, 20) : '')
+
+  // A factory, so each app (and each test) has fresh counters.
+export function createPublicRequestLimiters(limits = PUBLIC_REQUEST_LIMITS) {
+    const base = { standardHeaders: false, legacyHeaders: false, handler: tooManyAttempts }
+    return [
+        rateLimit({ ...base, ...limits.perIp, keyGenerator: (req) => ipKeyGenerator(req.ip) }),
+        // A limiter only applies when the request carries that kind of contact detail.
+        rateLimit({ ...base, ...limits.perContact, skip: (req) => !emailKey(req), keyGenerator: (req) => `email:${emailKey(req)}` }),
+        rateLimit({ ...base, ...limits.perContact, skip: (req) => phoneKey(req).length < 7, keyGenerator: (req) => `phone:${phoneKey(req)}` }),
+    ]
+}

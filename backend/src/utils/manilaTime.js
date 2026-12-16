@@ -50,3 +50,12 @@ export function toManilaIso(date) {
 }
 
 export const plusMinutes = (date, minutes) => new Date(date.getTime() + minutes * 60_000)
+
+// 'YYYY-MM-DD' + 'HH:mm' typed by a person in the office's timezone -> the exact instant (a Date).
+export const fromManila = (dateStr, timeStr) => new Date(`${dateStr}T${timeStr}:00+08:00`)
+
+// '08:00' -> '8:00 AM' (for messages shown to people)
+export function formatClock(timeStr) {
+    const [hour, minute] = timeStr.split(':').map(Number)
+    return `${hour % 12 === 0 ? 12 : hour % 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`
+}

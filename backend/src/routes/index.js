@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { createAuthRoutes } from './auth.routes.js'
 import healthRoutes from './health.routes.js'
+import { createPublicRequestsRoutes } from './publicRequests.routes.js'
 import { createSettingsRoutes } from './settings.routes.js'
 import { createUsersRoutes } from './users.routes.js'
 
@@ -10,6 +11,7 @@ export function createRoutes(){
     router.use('/health', healthRoutes)
     router.use('/auth', createAuthRoutes())
     router.use('/users', createUsersRoutes())
+    router.use('/public', createPublicRequestsRoutes())
     router.use('/', createSettingsRoutes())
     return router
 }
